@@ -1,13 +1,36 @@
 /** Add institute cohort field to worker apply form. */
 module.exports = function patchApplyCohort(text) {
-  if (text.includes("COHORT_OPTIONS") && text.includes("cohort_source: cohortSource")) {
+  // Always ensure import exists if COHORT_OPTIONS is referenced
+  if (text.includes("COHORT_OPTIONS") && !text.includes('from "@/lib/cohort"')) {
+    if (text.includes('import { SKILLS, AREAS, LANGUAGES } from "@/lib/skills";')) {
+      text = text.replace(
+        'import { SKILLS, AREAS, LANGUAGES } from "@/lib/skills";',
+        'import { SKILLS, AREAS, LANGUAGES } from "@/lib/skills";\nimport { COHORT_OPTIONS } from "@/lib/cohort";'
+      );
+    } else if (text.includes('import { SKILLS, AREAS } from "@/lib/skills";')) {
+      text = text.replace(
+        'import { SKILLS, AREAS } from "@/lib/skills";',
+        'import { SKILLS, AREAS } from "@/lib/skills";\nimport { COHORT_OPTIONS } from "@/lib/cohort";'
+      );
+    }
+  }
+
+  if (text.includes("COHORT_OPTIONS") && text.includes("cohort_source: cohortSource") && text.includes('from "@/lib/cohort"')) {
     return text;
   }
+
   if (!text.includes('from "@/lib/cohort"')) {
-    text = text.replace(
-      'import { SKILLS, AREAS } from "@/lib/skills";',
-      'import { SKILLS, AREAS } from "@/lib/skills";\nimport { COHORT_OPTIONS } from "@/lib/cohort";'
-    );
+    if (text.includes('import { SKILLS, AREAS, LANGUAGES } from "@/lib/skills";')) {
+      text = text.replace(
+        'import { SKILLS, AREAS, LANGUAGES } from "@/lib/skills";',
+        'import { SKILLS, AREAS, LANGUAGES } from "@/lib/skills";\nimport { COHORT_OPTIONS } from "@/lib/cohort";'
+      );
+    } else if (text.includes('import { SKILLS, AREAS } from "@/lib/skills";')) {
+      text = text.replace(
+        'import { SKILLS, AREAS } from "@/lib/skills";',
+        'import { SKILLS, AREAS } from "@/lib/skills";\nimport { COHORT_OPTIONS } from "@/lib/cohort";'
+      );
+    }
   }
   if (!text.includes("cohortSource")) {
     text = text.replace(
