@@ -2,12 +2,12 @@
  * Institute cohort on admin Verify (pending) cards:
  * - load cohort_source
  * - dropdown so admin can set GTMI / USET / GTHI / independent
- * - persist on Approve / Reject / Suspend
+ * - persist on Approve / Reject / Suspend when changed
  */
 module.exports = function injectAdminCohort(content) {
   // Import helpers
   if (!content.includes('from "@/lib/cohort"')) {
-    if (content.includes('from "@/lib/pricing"')) {
+    if (content.includes('from "@/lib/pricing";')) {
       content = content.replace(
         'from "@/lib/pricing";',
         'from "@/lib/pricing";\nimport { COHORT_OPTIONS, cohortLabel } from "@/lib/cohort";'
@@ -35,32 +35,32 @@ module.exports = function injectAdminCohort(content) {
     }
   }
 
-  // Select column (match post-whatsapp / post-languages select strings)
-  if (!content.includes("cohort_source") || !content.includes('.select("id, full_name') || true) {
-    const selects = [
-      '.select("id, full_name, location_area, bio, verification_status, avatar_url, whatsapp_phone, spoken_languages")',
-      '.select("id, full_name, location_area, bio, verification_status, avatar_url, whatsapp_phone")',
-      '.select("id, full_name, location_area, bio, verification_status, avatar_url")',
-    ];
-    for (const s of selects) {
-      if (content.includes(s) && !s.includes("cohort_source")) {
-        const withCohort = s.replace('")', ', cohort_source")');
-        if (!content.includes(withCohort)) {
-          content = content.replace(s, withCohort);
-        }
-        break;
+  // Select column (post-whatsapp / post-languages variants)
+  const selects = [
+    '.select("id, full_name, location_area, bio, verification_status, avatar_url, whatsapp_phone, spoken_languages")',
+    '.select("id, full_name, location_area, bio, verification_status, avatar_url, whatsapp_phone")',
+    '.select("id, full_name, location_area, bio, verification_status, avatar_url")',
+  ];
+  for (const s of selects) {
+    if (content.includes(s)) {
+      const withCohort = s.replace('")', ', cohort_source")');
+      if (!content.includes(withCohort)) {
+        content = content.replace(s, withCohort);
       }
+      break;
     }
   }
 
-  // Enriched mapping — add cohort_source if missing
+  // Enriched mapping
   if (!content.includes("cohort_source: p.cohort_source")) {
     if (content.includes("certificates: [],")) {
       content = content.replace(
         "certificates: [],",
         "certificates: [],\n        cohort_source: p.cohort_source || null,"
       );
-    } else if (content.includes("proof_urls: (media || []).map((m: any) => m.media_url),")) {
+    } else if (
+      content.includes("proof_urls: (media || []).map((m: any) => m.media_url),")
+    ) {
       content = content.replace(
         "proof_urls: (media || []).map((m: any) => m.media_url),",
         "proof_urls: (media || []).map((m: any) => m.media_url),\n        cohort_source: p.cohort_source || null,"
@@ -68,38 +68,49 @@ module.exports = function injectAdminCohort(content) {
     }
   }
 
-  // Local edit state for cohort dropdowns
+  // Local edit state next to idChecked
   if (!content.includes("cohortEdits")) {
-    // Prefer next to actingId state if present
-    if (content.includes("const [actingId, setActingId]")) {
+    if (content.includes("const [idChecked, setIdChecked]")) {
       content = content.replace(
-        /const \[actingId, setActingId\] = useState[^;]+;/,
-        (m) =>
-          m +
-          '\n  const [cohortEdits, setCohortEdits] = useState<Record<string, string>>({});'
-      );
-    } else if (content.includes('useState<"overview"')) {
-      content = content.replace(
-        /const \[tab, setTab\] = useState[^;]+;/,
-        (m) =>
-          m +
-          '\n  const [cohortEdits, setCohortEdits] = useState<Record<string, string>>({});'
+        "const [idChecked, setIdChecked] = useState<Record<string, boolean>>({});",
+        "const [idChecked, setIdChecked] = useState<Record<string, boolean>>({});\n  const [cohortEdits, setCohortEdits] = useState<Record<string, string>>({});"
       );
     }
   }
 
-  // Persist cohort_source on setStatus payload
-  if (!content.includes("payload.cohort_source") && content.includes("verification_status: status")) {
+  // Persist cohort_source on setStatus when admin changed the dropdown
+  if (
+    !content.includes("payload.cohort_source") &&
+    content.includes("verification_status: status")
+  ) {
     content = content.replace(
-      "const payload: Record<string, unknown> = {\n      verification_status: status,\n      is_verified: status === \"verified\",\n      updated_at: new Date().toISOString(),\n    };",
-      "const payload: Record<string, unknown> = {\n      verification_status: status,\n      is_verified: status === \"verified\",\n      updated_at: new Date().toISOString(),\n    };\n    if (Object.prototype.hasOwnProperty.call(cohortEdits, workerId)) {\n      payload.cohort_source = cohortEdits[workerId] || null;\n    }"
+      `const payload: Record<string, unknown> = {
+      verification_status: status,
+      is_verified: status === "verified",
+      updated_at: new Date().toISOString(),
+    };`,
+      `const payload: Record<string, unknown> = {
+      verification_status: status,
+      is_verified: status === "verified",
+      updated_at: new Date().toISOString(),
+    };
+    if (Object.prototype.hasOwnProperty.call(cohortEdits, workerId)) {
+      payload.cohort_source = cohortEdits[workerId] || null;
+    }`
     );
   }
 
-  // UI: institute dropdown on pending card (before Approve/Reject row)
-  if (!content.includes("Training institute") && content.includes('onClick={() => setStatus(w.id, "verified")}')) {
-    const dropdown = `
-                  <div>
+  // UI dropdown — insert immediately before the Approve/Reject flex row
+  if (!content.includes("Training institute")) {
+    const marker = `                  <div className="flex gap-2 pt-1">
+                    <Button
+                      size="sm"
+                      className="flex-1"
+                      disabled={actingId === w.id || !idChecked[w.id]}
+                      onClick={() => setStatus(w.id, "verified")}
+                    >`;
+
+    const dropdown = `                  <div>
                     <label className="text-xs text-gray-500 mb-1 block">Training institute</label>
                     <select
                       value={
@@ -137,23 +148,23 @@ module.exports = function injectAdminCohort(content) {
                       </p>
                     )}
                   </div>
+
 `;
 
-    // Insert before the Approve/Reject button row
-    const marker =
-      '<div className="flex gap-2 pt-1">\n                    <Button\n                      size="sm"\n                      className="flex-1"\n                      disabled={actingId === w.id}\n                      onClick={() => setStatus(w.id, "verified")}';
-    const altMarker =
-      "onClick={() => setStatus(w.id, \"verified\")}"
-
     if (content.includes(marker)) {
-      content = content.replace(marker, dropdown + "\n                  " + marker);
+      content = content.replace(marker, dropdown + marker);
     } else {
-      // Fallback: insert before first Approve button in verify list
-      content = content.replace(
-        '{actingId === w.id ? (\n                        <Loader2 className="h-4 w-4 animate-spin" />\n                      ) : (\n                        <>\n                          <Check className="h-4 w-4 mr-1" /> Approve',
-        dropdown +
-          '\n                  <div className="flex gap-2 pt-1">\n                    <Button\n                      size="sm"\n                      className="flex-1"\n                      disabled={actingId === w.id}\n                      onClick={() => setStatus(w.id, "verified")}\n                    >\n                      {actingId === w.id ? (\n                        <Loader2 className="h-4 w-4 animate-spin" />\n                      ) : (\n                        <>\n                          <Check className="h-4 w-4 mr-1" /> Approve'
-      );
+      // Fallback without idChecked in disabled (older markup)
+      const marker2 = `                  <div className="flex gap-2 pt-1">
+                    <Button
+                      size="sm"
+                      className="flex-1"
+                      disabled={actingId === w.id}
+                      onClick={() => setStatus(w.id, "verified")}
+                    >`;
+      if (content.includes(marker2)) {
+        content = content.replace(marker2, dropdown + marker2);
+      }
     }
   }
 
